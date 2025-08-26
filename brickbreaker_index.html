@@ -1,0 +1,403 @@
+<!doctype html> <html lang="en"> <head> <meta charset="utf-8"> <title>Healthcare Breaker</title> <meta name="viewport" content="width=device-width,initial-scale=1"> <style> html, body { margin: 0; background: #0f1021; color: #fff; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; height: 100%; display: grid; place-items: center; } canvas { background: #0b1226; box-shadow: 0 10px 30px rgba(0,0,0,0.5), inset 0 0 80px rgba(60,120,255,0.08); border-radius: 10px; display: block; } .hint { position: fixed; bottom: 12px; font-size: 14px; opacity: 0.8; text-align: center; width: 100%; pointer-events: none; } </style> </head> <body> <canvas id="game" width="900" height="640" aria-label="Healthcare Breaker"></canvas> <div class="hint">Move: Mouse or ← → keys • Launch/Pause: Space • Restart: R</div> <script> (() => { const canvas = document.getElementById('game'); const ctx = canvas.getContext('2d'); const W = canvas.width; const H = canvas.height;
+// Colors
+  const BG_GRAD_TOP = '#0b1226';
+  const BG_GRAD_BOTTOM = '#09101f';
+  const PADDLE_COLOR = '#4B0082'; // deep purple
+  const PADDLE_TEXT = '#1 quality care';
+
+  // Game state
+  let running = false;
+  let gameOver = false;
+  let youWin = false;
+  let score = 0;
+  let lives = 3;
+  let level = 1;
+
+  // Paddle
+  const paddle = {
+    w: 160,
+    h: 18,
+    x: W / 2 - 160 / 2,
+    y: H - 48,
+    speed: 7,
+    movingLeft: false,
+    movingRight: false
+  };
+
+  // Ball
+  const ball = {
+    r: 9,
+    x: W / 2,
+    y: paddle.y - 12,
+    speed: 6.2,
+    dx: 0,
+    dy: 0,
+    launched: false
+  };
+
+  // Bricks
+  let bricks = [];
+  const issues = [
+    'Rash','Fever','Sprain','Cough','Cold','Flu','Headache','Allergy',
+    'Anxiety','Burn','Fracture','Nausea','Back Pain','Fatigue','Infection',
+    'Diabetes','Hypertension','Asthma','Arthritis','Migraine','Sore Throat',
+    'Earache','Constipation','Heartburn','Stomach Ache','Dehydration',
+    'Insomnia','Stress','Depression','Toothache'
+  ];
+
+  function makeLevel(levelNum=1) {
+    // Layout parameters
+    const rows = 5 + Math.min(3, levelNum - 1); // grow up to 8 rows
+    const cols = 10;
+    const padding = 10;
+    const marginTop = 90;
+    const marginSide = 30;
+    const totalPadW = padding * (cols - 1) + marginSide * 2;
+    const bw = Math.floor((W - totalPadW) / cols);
+    const bh = 30;
+
+    bricks = [];
+    let labelIdx = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = marginSide + c * (bw + padding);
+        const y = marginTop + r * (bh + padding);
+        const label = issues[labelIdx % issues.length];
+        labelIdx++;
+        bricks.push({
+          x, y, w: bw, h: bh, alive: true, label,
+          color: brickColor(r, c)
+        });
+      }
+    }
+  }
+
+  function brickColor(r, c) {
+    // Subtle healthcare palette gradient
+    const cols = ['#6ED0F6','#9BE2F9','#C7F0FF','#C2E7FF','#A3D0FF','#7AB8FF','#66A3FF','#5E8BFF'];
+    return cols[(r + c) % cols.length];
+  }
+
+  function resetBallOnPaddle() {
+    ball.launched = false;
+    ball.x = paddle.x + paddle.w / 2;
+    ball.y = paddle.y - ball.r - 2;
+    ball.dx = 0;
+    ball.dy = 0;
+  }
+
+  function launchBall() {
+    if (ball.launched) return;
+    ball.launched = true;
+    // Launch upward with a slight random angle
+    const angle = (-Math.PI / 3) + (Math.random() * Math.PI / 6); // between -60° and -30°
+    ball.dx = Math.cos(angle) * ball.speed;
+    ball.dy = Math.sin(angle) * ball.speed;
+  }
+
+  function resetGame(full=false) {
+    if (full) {
+      score = 0;
+      lives = 3;
+      level = 1;
+    }
+    youWin = false;
+    gameOver = false;
+    running = false;
+    makeLevel(level);
+    paddle.x = W / 2 - paddle.w / 2;
+    resetBallOnPaddle();
+  }
+
+  // Input
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') paddle.movingLeft = true;
+    if (e.key === 'ArrowRight') paddle.movingRight = true;
+    if (e.key === ' ' || e.code === 'Space') {
+      if (gameOver || youWin) {
+        resetGame(false);
+      } else {
+        if (!running) running = true;
+        if (!ball.launched) launchBall();
+        else running = !running; // toggle pause if already launched
+      }
+    }
+    if (e.key.toLowerCase() === 'r') {
+      resetGame(true);
+    }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft') paddle.movingLeft = false;
+    if (e.key === 'ArrowRight') paddle.movingRight = false;
+  });
+
+  // Mouse controls
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+    paddle.x = Math.max(0, Math.min(W - paddle.w, mx - paddle.w / 2));
+    if (!ball.launched) {
+      ball.x = paddle.x + paddle.w / 2;
+      ball.y = paddle.y - ball.r - 2;
+    }
+  });
+
+  canvas.addEventListener('click', () => {
+    if (gameOver || youWin) {
+      resetGame(false);
+      return;
+    }
+    if (!running) running = true;
+    if (!ball.launched) launchBall();
+  });
+
+  // Physics helpers
+  function movePaddle() {
+    if (paddle.movingLeft) paddle.x -= paddle.speed;
+    if (paddle.movingRight) paddle.x += paddle.speed;
+    paddle.x = Math.max(0, Math.min(W - paddle.w, paddle.x));
+    if (!ball.launched) {
+      ball.x = paddle.x + paddle.w / 2;
+      ball.y = paddle.y - ball.r - 2;
+    }
+  }
+
+  function moveBall() {
+    ball.x += ball.dx;
+    ball.y += ball.dy;
+
+    // Wall collisions
+    if (ball.x - ball.r < 0) {
+      ball.x = ball.r;
+      ball.dx = -ball.dx;
+    } else if (ball.x + ball.r > W) {
+      ball.x = W - ball.r;
+      ball.dx = -ball.dx;
+    }
+    if (ball.y - ball.r < 0) {
+      ball.y = ball.r;
+      ball.dy = -ball.dy;
+    }
+
+    // Bottom (miss)
+    if (ball.y - ball.r > H) {
+      lives--;
+      if (lives <= 0) {
+        gameOver = true;
+        running = false;
+      }
+      resetBallOnPaddle();
+    }
+
+    // Paddle collision
+    if (circleRectOverlap(ball.x, ball.y, ball.r, paddle.x, paddle.y, paddle.w, paddle.h) && ball.dy > 0) {
+      // Position the ball just above paddle
+      ball.y = paddle.y - ball.r - 0.1;
+
+      // Calculate bounce based on hit position
+      const relative = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2); // -1 .. 1
+      const maxBounce = Math.PI / 2.6; // ~69°
+      const angle = relative * maxBounce;
+      const speed = ball.speed + level * 0.2;
+      ball.dx = speed * Math.sin(angle);
+      ball.dy = -Math.abs(speed * Math.cos(angle));
+    }
+
+    // Brick collisions
+    for (let i = 0; i < bricks.length; i++) {
+      const b = bricks[i];
+      if (!b.alive) continue;
+      if (circleRectOverlap(ball.x, ball.y, ball.r, b.x, b.y, b.w, b.h)) {
+        // Determine which side hit to reflect better
+        const overlapX = (ball.x < b.x) ? (ball.x + ball.r - b.x) :
+                         (ball.x > b.x + b.w) ? (b.x + b.w - (ball.x - ball.r)) :
+                         Math.min(ball.x + ball.r - b.x, b.x + b.w - (ball.x - ball.r));
+        const overlapY = (ball.y < b.y) ? (ball.y + ball.r - b.y) :
+                         (ball.y > b.y + b.h) ? (b.y + b.h - (ball.y - ball.r)) :
+                         Math.min(ball.y + ball.r - b.y, b.y + b.h - (ball.y - ball.r));
+
+        if (overlapX < overlapY) {
+          ball.dx = -ball.dx;
+        } else {
+          ball.dy = -ball.dy;
+        }
+        b.alive = false;
+        score += 10;
+        break; // one brick per frame
+      }
+    }
+
+    // Win check
+    if (bricks.every(b => !b.alive)) {
+      youWin = true;
+      running = false;
+      level++;
+    }
+  }
+
+  function circleRectOverlap(cx, cy, cr, rx, ry, rw, rh) {
+    // Clamp point to rectangle
+    const nx = Math.max(rx, Math.min(cx, rx + rw));
+    const ny = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - nx;
+    const dy = cy - ny;
+    return (dx*dx + dy*dy) <= cr*cr;
+  }
+
+  // Drawing
+  function drawBackground() {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, BG_GRAD_TOP);
+    g.addColorStop(1, BG_GRAD_BOTTOM);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Title
+    ctx.fillStyle = '#cfe9ff';
+    ctx.font = '700 24px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Healthcare Breaker', 20, 36);
+
+    // Score / Lives / Level
+    ctx.textAlign = 'right';
+    ctx.font = '600 16px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+    ctx.fillStyle = '#d6e7ff';
+    ctx.fillText(`Score: ${score}   Lives: ${lives}   Level: ${level}`, W - 20, 32);
+  }
+
+  function drawPaddle() {
+    // Paddle
+    ctx.fillStyle = PADDLE_COLOR;
+    roundRect(ctx, paddle.x, paddle.y, paddle.w, paddle.h, 8);
+    ctx.fill();
+
+    // Text on paddle
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 14px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('#1 quality care', paddle.x + paddle.w / 2, paddle.y + paddle.h / 2 + 0.5);
+  }
+
+  function drawBall() {
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    const grad = ctx.createRadialGradient(ball.x - ball.r/2, ball.y - ball.r/2, ball.r/4, ball.x, ball.y, ball.r);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(1, '#7cc8ff');
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  function drawBricks() {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 12px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      // Brick body
+      ctx.fillStyle = b.color;
+      roundRect(ctx, b.x, b.y, b.w, b.h, 6);
+      ctx.fill();
+
+      // Label
+      ctx.fillStyle = '#07223a';
+      const label = b.label;
+      // Fit text if too long
+      const maxWidth = b.w - 10;
+      fitAndDrawText(label, b.x + b.w/2, b.y + b.h/2, maxWidth);
+    }
+  }
+
+  function fitAndDrawText(text, x, y, maxWidth) {
+    let size = 12;
+    ctx.font = `600 ${size}px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif`;
+    while (ctx.measureText(text).width > maxWidth && size > 8) {
+      size -= 1;
+      ctx.font = `600 ${size}px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif`;
+    }
+    ctx.fillText(text, x, y);
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w/2, h/2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  function drawOverlay() {
+    if (!running && !gameOver && !youWin) {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#e9f3ff';
+      ctx.textAlign = 'center';
+      ctx.font = '700 28px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText('Press Space or Click to Start', W/2, H/2 - 10);
+      ctx.font = '500 16px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText('Break the health problems with #1 quality care!', W/2, H/2 + 20);
+    }
+
+    if (gameOver) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#ffdee0';
+      ctx.textAlign = 'center';
+      ctx.font = '800 40px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText('Game Over', W/2, H/2 - 10);
+      ctx.font = '600 18px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText('Press Space or Click to try again • R to reset', W/2, H/2 + 28);
+    }
+
+    if (youWin) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#dcffea';
+      ctx.textAlign = 'center';
+      ctx.font = '800 40px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText('You Win!', W/2, H/2 - 10);
+      ctx.font = '600 18px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText('Press Space or Click for next level • R to reset', W/2, H/2 + 28);
+    }
+  }
+
+  // Main loop
+  function tick() {
+    // Update
+    if (running && !gameOver && !youWin) {
+      movePaddle();
+      moveBall();
+    } else {
+      // keep paddle responsive even when paused
+      movePaddle();
+      if (youWin) {
+        // Prepare next level when resumed
+        makeLevel(level);
+        youWin = false;
+        running = false;
+        resetBallOnPaddle();
+      }
+    }
+
+    // Draw
+    drawBackground();
+    drawBricks();
+    drawPaddle();
+    drawBall();
+    drawOverlay();
+
+    requestAnimationFrame(tick);
+  }
+
+  // Init
+  makeLevel(level);
+  resetBallOnPaddle();
+  requestAnimationFrame(tick);
+})();
+</script> </body> </html>
